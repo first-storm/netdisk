@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="UTF-8"/>
+	<title>网盘</title>
+	<script src="https://cdn.bootcdn.net/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+	<style>
+		body{font-family:Arial;margin:20px}
+		#fileList a{text-decoration:none}
+		#fileList li{margin:4px 0}
+	</style>
+</head>
+<body>
+
+<!-- ===== 上传区域 ===== -->
+<form id="uploadForm" method="post" enctype="multipart/form-data">
+	<input type="file" name="files" multiple/>
+	<input type="submit" value="上传"/>
+</form>
+
+<!-- ===== 手动下载输入框 ===== -->
+<div style="margin-top:20px">
+	<input type="text" id="manualFile" placeholder="手动输入文件名"/>
+	<button onclick="manualDownload()">下载</button>
+</div>
+
+<!-- ===== 文件/目录列表 ===== -->
+<div style="margin-top:20px">
+	<h3 id="pathTitle">根目录</h3>
+	<ul id="fileList"></ul>
+</div>
+
+<script>
+	/* ---------- 全局变量 ---------- */
+	let currentDir = '';
+
+	/* ---------- 文件大小格式化 ---------- */
+	function renderSize(bytes){
+		if(bytes===0) return '0 B';
+		const k=1024, dm=1, sizes=['B','KB','MB','GB'];
+		const i=Math.floor(Math.log(bytes)/Math.log(k));
+		return parseFloat((bytes/Math.pow(k,i)).toFixed(dm))+' '+sizes[i];
+	}
+
+	/* ---------- 加载目录 ---------- */
+	function loadFiles(subdir=''){
+		currentDir = subdir;
+		$('#pathTitle').text(subdir || '根目录');
+		$.getJSON('/list',{subdir}, arr=>{
+			const $ul=$('#fileList').empty();
+			if(!arr || arr.length===0){ $ul.append('<li>目录为空</li>'); return; }
+
+			// 返回上级
+			if(subdir){
+				const up=subdir.lastIndexOf('/')===-1 ? '' : subdir.substring(0, subdir.lastIndexOf('/'));
+				$ul.append(`<li><a href="javascript:loadFiles('${encodeURIComponent(up)}')">⬆️ 返回上级</a></li>`);
+			}
+
+			arr.forEach(({name,size,type,path})=>{
+				const icon=type==='dir'?'📁':'📄';
+				const sizeStr=type==='dir'?'':`(${renderSize(size)})`;
+				const href=type==='dir'
+						? `javascript:loadFiles('${encodeURIComponent(path)}')`
+						: `/download?filename=${encodeURIComponent(name)}&subdir=${encodeURIComponent(currentDir)}`;
+				$ul.append(`<li><a href="${href}">${icon} ${name}</a> ${sizeStr}</li>`);
+			});
+		}).fail(()=>alert('拉取列表失败'));
+	}
+
+	/* ---------- 上传 ---------- */
+	$('#uploadForm').on('submit', function(e){
+		e.preventDefault();
+		const uid=prompt('请输入上传者 UID：');
+		if(!uid) return;
+		const data=new FormData(this);
+		data.append('uid',uid);
+		data.append('subdir',currentDir);
+		$.ajax({
+			url:'/upload',
+			type:'POST',
+			data:data,
+			contentType:false,
+			processData:false,
+			success:res=>{ alert(res); loadFiles(currentDir); },
+			error:err=>alert('上传失败：'+err)
+		});
+	});
+
+	/* ---------- 手动下载 ---------- */
+	function manualDownload(){
+		const name=$('#manualFile').val().trim();
+		if(!name){alert('请先输入文件名');return;}
+		window.location.href=`/download?filename=${encodeURIComponent(name)}&subdir=${encodeURIComponent(currentDir)}`;
+	}
+
+	/* ---------- 首次加载 ---------- */
+	$(()=>loadFiles());
+</script>
+</body>
+</html>
